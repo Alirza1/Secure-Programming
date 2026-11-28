@@ -320,32 +320,24 @@ static void AddCredential(
 }
 
 
-static void ListCredentials(
-    VaultService vaultService)
+
+static void ListCredentials(VaultService vaultService)
 {
     try
     {
-        List<Credential> credentials =
-            vaultService.GetCredentials();
+        List<CredentialSummary> credentials =
+            vaultService.GetCredentialSummaries();
 
         if (credentials.Count == 0)
         {
-            Console.WriteLine(
-                "No credentials stored."
-            );
-
+            Console.WriteLine("No credentials stored.");
             return;
         }
 
         Console.WriteLine();
-        Console.WriteLine(
-            "Stored credentials:"
-        );
+        Console.WriteLine("Stored credentials:");
 
-        for (
-            int i = 0;
-            i < credentials.Count;
-            i++)
+        for (int i = 0; i < credentials.Count; i++)
         {
             Console.WriteLine(
                 $"{i + 1}. {credentials[i].Service}"
@@ -355,7 +347,6 @@ static void ListCredentials(
                 $"   Username: {credentials[i].Username}"
             );
 
-            // Never print password
             Console.WriteLine(
                 "   Password: ********"
             );
@@ -370,270 +361,279 @@ static void ListCredentials(
 }
 
 
+
+
+
 static void UpdateCredential(
     VaultService vaultService,
     SecurityLogger securityLogger)
 {
-    List<Credential> credentials;
-
     try
     {
-        credentials =
-            vaultService.GetCredentials();
+        List<CredentialSummary> credentials =
+            vaultService.GetCredentialSummaries();
+
+        if (credentials.Count == 0)
+        {
+            Console.WriteLine("No credentials stored.");
+            return;
+        }
+
+        ListCredentials(vaultService);
+
+        Console.Write("Credential number to update: ");
+        string input = Console.ReadLine() ?? string.Empty;
+
+        if (!InputValidator.IsValidCredentialNumber(
+            input, credentials.Count, out int index))
+        {
+            Console.WriteLine("Invalid credential number.");
+            return;
+        }
+
+        CredentialSummary selected = credentials[index];
+
+        Console.WriteLine();
+        Console.WriteLine($"Service: {selected.Service}");
+        Console.WriteLine($"Username: {selected.Username}");
+        Console.WriteLine("Password: ********");
+
+        Console.WriteLine();
+        Console.WriteLine("What would you like to update?");
+        Console.WriteLine("1. Service");
+        Console.WriteLine("2. Username");
+        Console.WriteLine("3. Password");
+        Console.WriteLine("4. All fields");
+        Console.WriteLine("5. Cancel");
+
+        Console.Write("Choose an option: ");
+        string choice = Console.ReadLine() ?? string.Empty;
+
+        if (!InputValidator.IsValidMenuChoice(choice, 1, 5))
+        {
+            Console.WriteLine("Invalid option.");
+            return;
+        }
+
+        if (choice == "5")
+        {
+            Console.WriteLine("Update cancelled.");
+            return;
+        }
+
+        bool updated = false;
+
+        switch (choice)
+        {
+            case "1":
+                {
+                    Console.Write("New service: ");
+                    string service = InputValidator.SanitizeText(
+                        Console.ReadLine() ?? string.Empty
+                    );
+
+                    if (!InputValidator.IsValidService(service))
+                    {
+                        Console.WriteLine("Invalid service name.");
+                        return;
+                    }
+
+                    updated = vaultService.UpdateService(
+                        index, service
+                    );
+
+                    break;
+                }
+
+            case "2":
+                {
+                    Console.Write("New username: ");
+                    string username = InputValidator.SanitizeText(
+                        Console.ReadLine() ?? string.Empty
+                    );
+
+                    if (!InputValidator.IsValidUsername(username))
+                    {
+                        Console.WriteLine("Invalid username.");
+                        return;
+                    }
+
+                    updated = vaultService.UpdateUsername(
+                        index, username
+                    );
+
+                    break;
+                }
+
+            case "3":
+                {
+                    Console.Write("New password: ");
+                    string password = ReadPassword();
+
+                    if (!InputValidator.IsValidPassword(password))
+                    {
+                        Console.WriteLine("Invalid password.");
+                        return;
+                    }
+
+                    updated = vaultService.UpdatePassword(
+                        index, password
+                    );
+
+                    break;
+                }
+
+            case "4":
+                {
+                    Console.Write("New service: ");
+                    string service = InputValidator.SanitizeText(
+                        Console.ReadLine() ?? string.Empty
+                    );
+
+                    if (!InputValidator.IsValidService(service))
+                    {
+                        Console.WriteLine("Invalid service name.");
+                        return;
+                    }
+
+                    Console.Write("New username: ");
+                    string username = InputValidator.SanitizeText(
+                        Console.ReadLine() ?? string.Empty
+                    );
+
+                    if (!InputValidator.IsValidUsername(username))
+                    {
+                        Console.WriteLine("Invalid username.");
+                        return;
+                    }
+
+                    Console.Write("New password: ");
+                    string password = ReadPassword();
+
+                    if (!InputValidator.IsValidPassword(password))
+                    {
+                        Console.WriteLine("Invalid password.");
+                        return;
+                    }
+
+                    updated = vaultService.UpdateCredential(
+                        index, service, username, password
+                    );
+
+                    break;
+                }
+        }
+
+        securityLogger.Log(
+            "CredentialUpdate",
+            updated ? "Success" : "Failure"
+        );
+
+        Console.WriteLine(
+            updated
+                ? "Credential updated successfully."
+                : "Credential not found or update failed."
+        );
     }
     catch (Exception)
     {
-        securityLogger.Log(
-            "CredentialUpdate",
-            "Failure"
-        );
+        Console.WriteLine("Unable to update credential.");
 
-        Console.WriteLine(
-            "Unable to access credentials."
-        );
-
-        return;
-    }
-
-    if (credentials.Count == 0)
-    {
-        Console.WriteLine(
-            "No credentials stored."
-        );
-
-        return;
-    }
-
-    ListCredentials(
-        vaultService
-    );
-
-    Console.Write(
-        "Credential number to update: "
-    );
-
-    string input =
-        Console.ReadLine()
-        ?? string.Empty;
-
-    if (!InputValidator
-            .IsValidCredentialNumber(
-                input,
-                credentials.Count,
-                out int index))
-    {
-        Console.WriteLine(
-            "Invalid credential number."
-        );
-
-        return;
-    }
-
-    Console.Write(
-        "New service: "
-    );
-
-    string service =
-        InputValidator.SanitizeText(
-            Console.ReadLine()
-            ?? string.Empty
-        );
-
-    if (!InputValidator
-            .IsValidService(service))
-    {
-        Console.WriteLine(
-            "Invalid service name."
-        );
-
-        return;
-    }
-
-    Console.Write(
-        "New username: "
-    );
-
-    string username =
-        InputValidator.SanitizeText(
-            Console.ReadLine()
-            ?? string.Empty
-        );
-
-    if (!InputValidator
-            .IsValidUsername(username))
-    {
-        Console.WriteLine(
-            "Invalid username."
-        );
-
-        return;
-    }
-
-    Console.Write(
-        "New password: "
-    );
-
-    string password =
-        ReadPassword();
-
-    if (!InputValidator
-            .IsValidPassword(password))
-    {
-        Console.WriteLine(
-            "Password must be between 8 and 200 characters and contain no control characters."
-        );
-
-        return;
-    }
-
-    try
-    {
-        bool updated =
-            vaultService.UpdateCredential(
-                index,
-                service,
-                username,
-                password
-            );
-
-        if (updated)
+        try
         {
-            securityLogger.Log(
-                "CredentialUpdate",
-                "Success"
-            );
-
-            Console.WriteLine(
-                "Credential updated successfully."
-            );
+            securityLogger.Log("CredentialUpdate", "Failure");
         }
-        else
+        catch (Exception)
         {
-            securityLogger.Log(
-                "CredentialUpdate",
-                "Failure"
-            );
-
-            Console.WriteLine(
-                "Credential not found."
-            );
+            // Do not expose logging failures to the user.
         }
-    }
-    catch (Exception)
-    {
-        securityLogger.Log(
-            "CredentialUpdate",
-            "Failure"
-        );
-
-        Console.WriteLine(
-            "Unable to update credential."
-        );
     }
 }
+
+
+
 
 
 static void DeleteCredential(
     VaultService vaultService,
     SecurityLogger securityLogger)
 {
-    List<Credential> credentials;
-
     try
     {
-        credentials =
-            vaultService.GetCredentials();
+        List<CredentialSummary> credentials =
+            vaultService.GetCredentialSummaries();
+
+        if (credentials.Count == 0)
+        {
+            Console.WriteLine("No credentials stored.");
+            return;
+        }
+
+        ListCredentials(vaultService);
+
+        Console.Write("Credential number to delete: ");
+        string input = Console.ReadLine() ?? string.Empty;
+
+        if (!InputValidator.IsValidCredentialNumber(
+            input, credentials.Count, out int index))
+        {
+            Console.WriteLine("Invalid credential number.");
+            return;
+        }
+
+        CredentialSummary selected = credentials[index];
+
+        Console.WriteLine();
+        Console.WriteLine("Selected credential:");
+        Console.WriteLine($"Service: {selected.Service}");
+        Console.WriteLine($"Username: {selected.Username}");
+        Console.WriteLine("Password: ********");
+
+        Console.WriteLine();
+        Console.Write("Are you sure you want to delete this credential? (y/n): ");
+
+        string confirmation =
+            (Console.ReadLine() ?? string.Empty).Trim();
+
+        if (!confirmation.Equals(
+            "y",
+            StringComparison.OrdinalIgnoreCase))
+        {
+            Console.WriteLine("Deletion cancelled.");
+            return;
+        }
+
+        bool deleted = vaultService.DeleteCredential(index);
+
+        securityLogger.Log(
+            "CredentialDelete",
+            deleted ? "Success" : "Failure"
+        );
+
+        Console.WriteLine(
+            deleted
+                ? "Credential deleted successfully."
+                : "Credential not found."
+        );
     }
     catch (Exception)
     {
-        securityLogger.Log(
-            "CredentialDelete",
-            "Failure"
-        );
+        Console.WriteLine("Unable to delete credential.");
 
-        Console.WriteLine(
-            "Unable to access credentials."
-        );
-
-        return;
-    }
-
-    if (credentials.Count == 0)
-    {
-        Console.WriteLine(
-            "No credentials stored."
-        );
-
-        return;
-    }
-
-    ListCredentials(
-        vaultService
-    );
-
-    Console.Write(
-        "Credential number to delete: "
-    );
-
-    string input =
-        Console.ReadLine()
-        ?? string.Empty;
-
-    if (!InputValidator
-            .IsValidCredentialNumber(
-                input,
-                credentials.Count,
-                out int index))
-    {
-        Console.WriteLine(
-            "Invalid credential number."
-        );
-
-        return;
-    }
-
-    try
-    {
-        bool deleted =
-            vaultService.DeleteCredential(
-                index
-            );
-
-        if (deleted)
-        {
-            securityLogger.Log(
-                "CredentialDelete",
-                "Success"
-            );
-
-            Console.WriteLine(
-                "Credential deleted successfully."
-            );
-        }
-        else
+        try
         {
             securityLogger.Log(
                 "CredentialDelete",
                 "Failure"
             );
-
-            Console.WriteLine(
-                "Credential not found."
-            );
+        }
+        catch (Exception)
+        {
+            // Do not display logging errors.
         }
     }
-    catch (Exception)
-    {
-        securityLogger.Log(
-            "CredentialDelete",
-            "Failure"
-        );
-
-        Console.WriteLine(
-            "Unable to delete credential."
-        );
-    }
 }
+
 
 
 static void CopyPassword(
@@ -642,8 +642,8 @@ static void CopyPassword(
 {
     try
     {
-        List<Credential> credentials =
-            vaultService.GetCredentials();
+        List<CredentialSummary> credentials =
+            vaultService.GetCredentialSummaries();
 
         if (credentials.Count == 0)
         {

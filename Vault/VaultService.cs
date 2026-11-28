@@ -3,6 +3,7 @@ using System.Text.Json;
 using SecurePasswordManager.Authentication;
 using SecurePasswordManager.Encryption;
 using SecurePasswordManager.Storage;
+using SecurePasswordManager.Validation;
 
 namespace SecurePasswordManager.Vault
 {
@@ -183,10 +184,14 @@ namespace SecurePasswordManager.Vault
             SaveVault();
         }
 
-        public List<Credential> GetCredentials()
+       
+
+
+        public List<CredentialSummary> GetCredentialSummaries()
         {
             if (_vaultData == null ||
-                _currentOwnerId == null)
+                _currentOwnerId == null ||
+                _key == null)
             {
                 throw new InvalidOperationException(
                     "Vault is not unlocked."
@@ -194,13 +199,17 @@ namespace SecurePasswordManager.Vault
             }
 
             return _vaultData.Credentials
-                .Where(
-                    credential =>
-                        credential.OwnerId ==
-                        _currentOwnerId
-                )
+                .Where(credential =>
+                    credential.OwnerId == _currentOwnerId)
+                .Select(credential => new CredentialSummary
+                {
+                    Id = credential.Id,
+                    Service = credential.Service,
+                    Username = credential.Username
+                })
                 .ToList();
         }
+
 
         public string? GetPasswordForClipboard(int index)
         {
@@ -274,6 +283,97 @@ namespace SecurePasswordManager.Vault
 
             return true;
         }
+
+
+        public bool UpdateService(int index, string newService)
+        {
+            if (_vaultData == null ||
+                _currentOwnerId == null ||
+                _key == null)
+            {
+                throw new InvalidOperationException(
+                    "Vault is not unlocked."
+                );
+            }
+
+            if (!InputValidator.IsValidService(newService))
+                return false;
+
+            List<Credential> ownedCredentials =
+                _vaultData.Credentials
+                    .Where(c => c.OwnerId == _currentOwnerId)
+                    .ToList();
+
+            if (index < 0 || index >= ownedCredentials.Count)
+                return false;
+
+            ownedCredentials[index].Service =
+                InputValidator.SanitizeText(newService);
+
+            SaveVault();
+
+            return true;
+        }
+
+        public bool UpdateUsername(int index, string newUsername)
+        {
+            if (_vaultData == null ||
+                _currentOwnerId == null ||
+                _key == null)
+            {
+                throw new InvalidOperationException(
+                    "Vault is not unlocked."
+                );
+            }
+
+            if (!InputValidator.IsValidUsername(newUsername))
+                return false;
+
+            List<Credential> ownedCredentials =
+                _vaultData.Credentials
+                    .Where(c => c.OwnerId == _currentOwnerId)
+                    .ToList();
+
+            if (index < 0 || index >= ownedCredentials.Count)
+                return false;
+
+            ownedCredentials[index].Username =
+                InputValidator.SanitizeText(newUsername);
+
+            SaveVault();
+
+            return true;
+        }
+
+        public bool UpdatePassword(int index, string newPassword)
+        {
+            if (_vaultData == null ||
+                _currentOwnerId == null ||
+                _key == null)
+            {
+                throw new InvalidOperationException(
+                    "Vault is not unlocked."
+                );
+            }
+
+            if (!InputValidator.IsValidPassword(newPassword))
+                return false;
+
+            List<Credential> ownedCredentials =
+                _vaultData.Credentials
+                    .Where(c => c.OwnerId == _currentOwnerId)
+                    .ToList();
+
+            if (index < 0 || index >= ownedCredentials.Count)
+                return false;
+
+            ownedCredentials[index].Password = newPassword;
+
+            SaveVault();
+
+            return true;
+        }
+
 
         public bool DeleteCredential(
             int index)
