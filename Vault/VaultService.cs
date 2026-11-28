@@ -202,6 +202,32 @@ namespace SecurePasswordManager.Vault
                 .ToList();
         }
 
+        public string? GetPasswordForClipboard(int index)
+        {
+            if (_vaultData == null ||
+                _currentOwnerId == null ||
+                _key == null)
+            {
+                throw new InvalidOperationException(
+                    "Vault is not unlocked."
+                );
+            }
+
+            List<Credential> ownedCredentials =
+                _vaultData.Credentials
+                    .Where(credential =>
+                        credential.OwnerId == _currentOwnerId)
+                    .ToList();
+
+            if (index < 0 || index >= ownedCredentials.Count)
+            {
+                return null;
+            }
+
+            return ownedCredentials[index].Password;
+        }
+
+
         public bool UpdateCredential(
             int index,
             string service,

@@ -1,9 +1,12 @@
 ﻿using SecurePasswordManager.Authentication;
+using SecurePasswordManager.Clipboard;
 using SecurePasswordManager.Encryption;
 using SecurePasswordManager.Logging;
 using SecurePasswordManager.Storage;
 using SecurePasswordManager.Validation;
 using SecurePasswordManager.Vault;
+using SecurePasswordManager.Clipboard;
+using TextCopy;
 
 var storage = new VaultStorage("vault.dat");
 var authService = new MasterPasswordService();
@@ -20,6 +23,8 @@ var vaultService = new VaultService(
 Console.CancelKeyPress += (sender, e) =>
 {
     e.Cancel = true;
+
+    ClipboardCleanup.ClearIfUnchanged();
 
     vaultService.LockVault();
 
@@ -56,6 +61,7 @@ catch (Exception)
 }
 finally
 {
+    ClipboardCleanup.ClearIfUnchanged();
     vaultService.LockVault();
 }
 
@@ -158,75 +164,50 @@ static void RunApplication(
     while (running)
     {
         Console.WriteLine();
-        Console.WriteLine(
-            "1. Add credential"
-        );
-        Console.WriteLine(
-            "2. List credentials"
-        );
-        Console.WriteLine(
-            "3. Update credential"
-        );
-        Console.WriteLine(
-            "4. Delete credential"
-        );
-        Console.WriteLine(
-            "5. Exit"
-        );
+        Console.WriteLine("1. Add credential");
+        Console.WriteLine("2. List credentials");
+        Console.WriteLine("3. Copy password to clipboard");
+        Console.WriteLine("4. Update credential");
+        Console.WriteLine("5. Delete credential");
+        Console.WriteLine("6. Exit");
         Console.WriteLine();
 
-        Console.Write(
-            "Choose an option: "
-        );
+        Console.Write("Choose an option: ");
+        string choice = Console.ReadLine() ?? string.Empty;
 
-        string choice =
-            Console.ReadLine()
-            ?? string.Empty;
-
-        // Validate menu input
-        if (!InputValidator
-                .IsValidMenuChoice(
-                    choice,
-                    1,
-                    5))
+        if (!InputValidator.IsValidMenuChoice(choice, 1, 6))
         {
-            Console.WriteLine(
-                "Invalid option."
-            );
-
+            Console.WriteLine("Invalid option.");
             continue;
         }
+
+
 
         switch (choice)
         {
             case "1":
-                AddCredential(
-                    vaultService,
-                    securityLogger
-                );
+                AddCredential(vaultService, securityLogger);
                 break;
 
             case "2":
-                ListCredentials(
-                    vaultService
-                );
+                ListCredentials(vaultService);
                 break;
 
             case "3":
-                UpdateCredential(
-                    vaultService,
-                    securityLogger
-                );
+                CopyPassword(vaultService, securityLogger);
                 break;
 
             case "4":
-                DeleteCredential(
-                    vaultService,
-                    securityLogger
-                );
+                UpdateCredential(vaultService, securityLogger);
                 break;
 
             case "5":
+                DeleteCredential(vaultService, securityLogger);
+                break;
+
+            case "6":
+                ClipboardCleanup.ClearIfUnchanged();
+
                 vaultService.LockVault();
 
                 securityLogger.Log(
@@ -242,6 +223,7 @@ static void RunApplication(
 
                 break;
         }
+
     }
 }
 
@@ -649,6 +631,69 @@ static void DeleteCredential(
 
         Console.WriteLine(
             "Unable to delete credential."
+        );
+    }
+}
+
+
+static void CopyPassword(
+    VaultService vaultService,
+    SecurityLogger securityLogger)
+{
+    try
+    {
+        List<Credential> credentials =
+            vaultService.GetCredentials();
+
+        if (credentials.Count == 0)
+        {
+            Console.WriteLine("No credentials stored.");
+            return;
+        }
+
+        ListCredentials(vaultService);
+
+        Console.Write("Credential number to copy: ");
+        string input = Console.ReadLine() ?? string.Empty;
+
+        if (!InputValidator.IsValidCredentialNumber(
+            input,
+            credentials.Count,
+            out int index))
+        {
+            Console.WriteLine("Invalid credential number.");
+            return;
+        }
+
+        string? password =
+            vaultService.GetPasswordForClipboard(index);
+
+        if (password == null)
+        {
+            Console.WriteLine("Credential not found.");
+            return;
+        }
+
+        ClipboardCleanup.CopyPassword(password);
+
+        securityLogger.Log(
+            "PasswordCopy",
+            "Success"
+        );
+
+        Console.WriteLine(
+            "Password copied. Clipboard will be cleared after 30 seconds."
+        );
+    }
+    catch (Exception)
+    {
+        Console.WriteLine(
+            "Unable to copy password."
+        );
+
+        securityLogger.Log(
+            "PasswordCopy",
+            "Failure"
         );
     }
 }
