@@ -364,3 +364,11 @@ FodyWeavers.xsd
 
 **/vault.dat
 security.log
+
+# Secure Password Manager - sensitive and backup files
+**/vault.dat.*
+**/*.vault
+**/*.vault.bak
+**/*.dat.bak
+**/*.bak
+**/security.log.*

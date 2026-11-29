@@ -33,28 +33,40 @@ namespace SecurePasswordManager.Vault
             return _storage.VaultExists();
         }
 
-        public void CreateVault(
-            string masterPassword)
+
+        public void CreateVault(string masterPassword)
         {
+            if (_storage.VaultExists())
+            {
+                throw new InvalidOperationException(
+                    "Vault already exists."
+                );
+            }
+
             LockVault();
 
-            _salt =
-                _authService.GenerateSalt();
+            try
+            {
+                _salt = _authService.GenerateSalt();
 
-            _key =
-                _authService.DeriveKey(
+                _key = _authService.DeriveKey(
                     masterPassword,
                     _salt
                 );
 
-            _currentOwnerId =
-                CreateOwnerId(_key);
+                _currentOwnerId = CreateOwnerId(_key);
+                _vaultData = new VaultData();
 
-            _vaultData =
-                new VaultData();
-
-            SaveVault();
+                // Explicit creation, not an ordinary save.
+                PersistVault(createNew: true);
+            }
+            catch
+            {
+                LockVault();
+                throw;
+            }
         }
+
 
         public bool UnlockVault(string masterPassword)
         {
@@ -119,34 +131,63 @@ namespace SecurePasswordManager.Vault
             }
         }
 
+
+
         public void SaveVault()
+        {
+            PersistVault(createNew: false);
+        }
+
+
+        private void PersistVault(bool createNew)
         {
             if (_vaultData == null ||
                 _key == null ||
-                _salt == null)
+                _salt == null ||
+                _currentOwnerId == null)
             {
                 throw new InvalidOperationException(
                     "Vault is not unlocked."
                 );
             }
 
-            string json =
-                JsonSerializer.Serialize(_vaultData);
-
-            string encryptedData =
-                _encryptionService.Encrypt(
-                    json,
-                    _key
-                );
-
-            var vaultFile = new VaultFileData
+            try
             {
-                Salt = Convert.ToBase64String(_salt),
-                EncryptedData = encryptedData
-            };
+                string json =
+                    JsonSerializer.Serialize(_vaultData);
 
-            _storage.Save(vaultFile);
+                string encryptedData =
+                    _encryptionService.Encrypt(json, _key);
+
+                var vaultFile = new VaultFileData
+                {
+                    Salt = Convert.ToBase64String(_salt),
+                    EncryptedData = encryptedData
+                };
+
+                if (createNew)
+                {
+                    _storage.CreateNew(vaultFile);
+                }
+                else
+                {
+                    _storage.Save(vaultFile);
+                }
+            }
+            catch (Exception ex) when (
+                ex is IOException ||
+                ex is InvalidDataException ||
+                ex is UnauthorizedAccessException)
+            {
+                LockVault();
+
+                throw new VaultIntegrityException(
+                    "Vault operation failed safely.",
+                    ex
+                );
+            }
         }
+
 
         public void AddCredential(
             string service,
@@ -160,6 +201,8 @@ namespace SecurePasswordManager.Vault
                     "Vault is not unlocked."
                 );
             }
+
+            EnsureVaultIntegrity();
 
             var credential =
                 new Credential
@@ -198,6 +241,8 @@ namespace SecurePasswordManager.Vault
                 );
             }
 
+            EnsureVaultIntegrity();
+
             return _vaultData.Credentials
                 .Where(credential =>
                     credential.OwnerId == _currentOwnerId)
@@ -221,6 +266,8 @@ namespace SecurePasswordManager.Vault
                     "Vault is not unlocked."
                 );
             }
+
+            EnsureVaultIntegrity();
 
             List<Credential> ownedCredentials =
                 _vaultData.Credentials
@@ -250,6 +297,8 @@ namespace SecurePasswordManager.Vault
                     "Vault is not unlocked."
                 );
             }
+
+            EnsureVaultIntegrity();
 
             List<Credential> ownedCredentials =
                 _vaultData.Credentials
@@ -296,6 +345,8 @@ namespace SecurePasswordManager.Vault
                 );
             }
 
+            EnsureVaultIntegrity();
+
             if (!InputValidator.IsValidService(newService))
                 return false;
 
@@ -325,6 +376,8 @@ namespace SecurePasswordManager.Vault
                     "Vault is not unlocked."
                 );
             }
+
+            EnsureVaultIntegrity();
 
             if (!InputValidator.IsValidUsername(newUsername))
                 return false;
@@ -356,6 +409,8 @@ namespace SecurePasswordManager.Vault
                 );
             }
 
+            EnsureVaultIntegrity();
+
             if (!InputValidator.IsValidPassword(newPassword))
                 return false;
 
@@ -385,6 +440,8 @@ namespace SecurePasswordManager.Vault
                     "Vault is not unlocked."
                 );
             }
+
+            EnsureVaultIntegrity();
 
             List<Credential> ownedCredentials =
                 _vaultData.Credentials
@@ -443,6 +500,40 @@ namespace SecurePasswordManager.Vault
             _vaultData = null;
         }
 
+
+
+        private void EnsureVaultIntegrity()
+        {
+            if (_vaultData == null ||
+                _key == null ||
+                _salt == null ||
+                _currentOwnerId == null)
+            {
+                throw new InvalidOperationException(
+                    "Vault is not unlocked."
+                );
+            }
+
+            try
+            {
+                _storage.VerifyIntegrity();
+            }
+            catch (Exception ex) when (
+                ex is IOException ||
+                ex is InvalidDataException ||
+                ex is UnauthorizedAccessException)
+            {
+                LockVault();
+
+                throw new VaultIntegrityException(
+                    "Vault file is missing, inaccessible, or modified.",
+                    ex
+                );
+            }
+        }
+
+
+
         private static string CreateOwnerId(
     byte[] key)
         {
@@ -459,6 +550,11 @@ namespace SecurePasswordManager.Vault
                     hash
                 );
             }
+        }
+
+        public void VerifyActiveVaultIntegrity()
+        {
+            EnsureVaultIntegrity();
         }
     }
 }

@@ -121,119 +121,172 @@ static void RunApplication(
     }
 
     // UNLOCK EXISTING VAULT
+
     else
     {
-        Console.Write(
-            "Enter master password: "
-        );
+        const int maxAttempts = 3;
+        bool unlocked = false;
 
-        string masterPassword =
-            ReadPassword();
-
-        bool unlocked =
-            vaultService.UnlockVault(
-                masterPassword
-            );
-
-        if (!unlocked)
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
         {
+            Console.Write("Enter master password: ");
+            string masterPassword = ReadPassword();
+
+            unlocked = vaultService.UnlockVault(masterPassword);
+
+            if (unlocked)
+            {
+                securityLogger.Log(
+                    "VaultUnlock",
+                    "Success"
+                );
+
+                Console.WriteLine(
+                    "Vault unlocked successfully."
+                );
+
+                break;
+            }
+
             securityLogger.Log(
                 "VaultUnlock",
                 "Failure"
             );
 
+            int remaining = maxAttempts - attempt;
+
+            if (remaining > 0)
+            {
+                Console.WriteLine(
+                    $"Authentication failed. {remaining} attempts remaining."
+                );
+            }
+        }
+
+        if (!unlocked)
+        {
             Console.WriteLine(
-                "Authentication failed."
+                "Authentication failed. Maximum attempts reached."
+            );
+
+            return;
+        }
+    }
+
+
+    bool running = true;
+
+
+    while (running)
+    {
+        // Verify vault integrity before displaying the menu.
+        try
+        {
+            vaultService.VerifyActiveVaultIntegrity();
+        }
+        catch (VaultIntegrityException)
+        {
+            securityLogger.Log("VaultIntegrity", "Failure");
+
+            ClipboardCleanup.ClearIfUnchanged();
+            vaultService.LockVault();
+
+            Console.WriteLine(
+                "Security error: Vault file is missing or has changed."
+            );
+
+            Console.WriteLine(
+                "Vault locked. Application will exit safely."
             );
 
             return;
         }
 
-        securityLogger.Log(
-            "VaultUnlock",
-            "Success"
-        );
-
-        Console.WriteLine(
-            "Vault unlocked successfully."
-        );
-    }
-
-    bool running = true;
-
-    while (running)
-    {
         Console.WriteLine();
+        Console.WriteLine("=== Secure Password Manager ===");
         Console.WriteLine("1. Add credential");
         Console.WriteLine("2. List credentials");
         Console.WriteLine("3. Copy password to clipboard");
         Console.WriteLine("4. Update credential");
         Console.WriteLine("5. Delete credential");
         Console.WriteLine("6. Exit");
-        Console.WriteLine();
 
         Console.Write("Choose an option: ");
+
         string choice = Console.ReadLine() ?? string.Empty;
 
-        if (!InputValidator.IsValidMenuChoice(choice, 1, 6))
+        // Check again after user input, because the vault
+        // could have been deleted while waiting for input.
+        try
         {
-            Console.WriteLine("Invalid option.");
-            continue;
+            vaultService.VerifyActiveVaultIntegrity();
+
+            switch (choice)
+            {
+                case "1":
+                    AddCredential(vaultService, securityLogger);
+                    break;
+
+                case "2":
+                    ListCredentials(vaultService);
+                    break;
+
+                case "3":
+                    CopyPassword(vaultService, securityLogger);
+                    break;
+
+                case "4":
+                    UpdateCredential(vaultService, securityLogger);
+                    break;
+
+                case "5":
+                    DeleteCredential(vaultService, securityLogger);
+                    break;
+
+                case "6":
+                    ClipboardCleanup.ClearIfUnchanged();
+                    vaultService.LockVault();
+
+                    securityLogger.Log("VaultLock", "Success");
+
+                    Console.WriteLine("Goodbye!");
+                    return;
+
+                default:
+                    Console.WriteLine("Invalid option.");
+                    break;
+            }
         }
-
-
-
-        switch (choice)
+        catch (VaultIntegrityException)
         {
-            case "1":
-                AddCredential(vaultService, securityLogger);
-                break;
+            securityLogger.Log("VaultIntegrity", "Failure");
 
-            case "2":
-                ListCredentials(vaultService);
-                break;
+            ClipboardCleanup.ClearIfUnchanged();
+            vaultService.LockVault();
 
-            case "3":
-                CopyPassword(vaultService, securityLogger);
-                break;
+            Console.WriteLine(
+                "Security error: Vault file is missing or has changed."
+            );
 
-            case "4":
-                UpdateCredential(vaultService, securityLogger);
-                break;
+            Console.WriteLine(
+                "Vault locked. Application will exit safely."
+            );
 
-            case "5":
-                DeleteCredential(vaultService, securityLogger);
-                break;
-
-            case "6":
-                ClipboardCleanup.ClearIfUnchanged();
-
-                vaultService.LockVault();
-
-                securityLogger.Log(
-                    "VaultLock",
-                    "Success"
-                );
-
-                running = false;
-
-                Console.WriteLine(
-                    "Vault locked. Goodbye."
-                );
-
-                break;
+            return;
         }
-
     }
+
 }
+
 
 
 static void AddCredential(
     VaultService vaultService,
     SecurityLogger securityLogger)
 {
+    // Service name
     Console.Write(
-        "Service: "
+        "Service (0 to cancel): "
     );
 
     string service =
@@ -241,6 +294,15 @@ static void AddCredential(
             Console.ReadLine()
             ?? string.Empty
         );
+
+    if (service == "0")
+    {
+        Console.WriteLine(
+            "Adding credential cancelled."
+        );
+
+        return;
+    }
 
     if (!InputValidator
             .IsValidService(service))
@@ -252,8 +314,9 @@ static void AddCredential(
         return;
     }
 
+    // Username
     Console.Write(
-        "Username: "
+        "Username (0 to cancel): "
     );
 
     string username =
@@ -261,6 +324,15 @@ static void AddCredential(
             Console.ReadLine()
             ?? string.Empty
         );
+
+    if (username == "0")
+    {
+        Console.WriteLine(
+            "Adding credential cancelled."
+        );
+
+        return;
+    }
 
     if (!InputValidator
             .IsValidUsername(username))
@@ -272,12 +344,22 @@ static void AddCredential(
         return;
     }
 
+    // Password
     Console.Write(
-        "Password: "
+        "Password (0 to cancel): "
     );
 
     string password =
         ReadPassword();
+
+    if (password == "0")
+    {
+        Console.WriteLine(
+            "Adding credential cancelled."
+        );
+
+        return;
+    }
 
     if (!InputValidator
             .IsValidPassword(password))
@@ -289,6 +371,7 @@ static void AddCredential(
         return;
     }
 
+    // Save credential
     try
     {
         vaultService.AddCredential(
@@ -305,6 +388,10 @@ static void AddCredential(
         Console.WriteLine(
             "Credential added successfully."
         );
+    }
+    catch (VaultIntegrityException)
+    {
+        throw;
     }
     catch (Exception)
     {
@@ -352,6 +439,10 @@ static void ListCredentials(VaultService vaultService)
             );
         }
     }
+    catch (VaultIntegrityException)
+    {
+        throw;
+    }
     catch (Exception)
     {
         Console.WriteLine(
@@ -381,8 +472,16 @@ static void UpdateCredential(
 
         ListCredentials(vaultService);
 
-        Console.Write("Credential number to update: ");
+
+        Console.Write("Credential number to update (0 to go back): ");
         string input = Console.ReadLine() ?? string.Empty;
+
+        if (input.Trim() == "0")
+        {
+            Console.WriteLine("Returning to main menu...");
+            return;
+        }
+
 
         if (!InputValidator.IsValidCredentialNumber(
             input, credentials.Count, out int index))
@@ -535,17 +634,27 @@ static void UpdateCredential(
                 : "Credential not found or update failed."
         );
     }
+
+    catch (VaultIntegrityException)
+    {
+        throw;
+    }
     catch (Exception)
     {
-        Console.WriteLine("Unable to update credential.");
+        Console.WriteLine(
+            "Unable to delete credential."
+        );
 
         try
         {
-            securityLogger.Log("CredentialUpdate", "Failure");
+            securityLogger.Log(
+                "CredentialDelete",
+                "Failure"
+            );
         }
         catch (Exception)
         {
-            // Do not expose logging failures to the user.
+            // Logging failures must not reveal sensitive information.
         }
     }
 }
@@ -571,8 +680,16 @@ static void DeleteCredential(
 
         ListCredentials(vaultService);
 
-        Console.Write("Credential number to delete: ");
+
+        Console.Write("Credential number to delete (0 to go back): ");
         string input = Console.ReadLine() ?? string.Empty;
+
+        if (input.Trim() == "0")
+        {
+            Console.WriteLine("Returning to main menu...");
+            return;
+        }
+
 
         if (!InputValidator.IsValidCredentialNumber(
             input, credentials.Count, out int index))
@@ -616,9 +733,16 @@ static void DeleteCredential(
                 : "Credential not found."
         );
     }
+
+    catch (VaultIntegrityException)
+    {
+        throw;
+    }
     catch (Exception)
     {
-        Console.WriteLine("Unable to delete credential.");
+        Console.WriteLine(
+            "Unable to delete credential."
+        );
 
         try
         {
@@ -629,7 +753,7 @@ static void DeleteCredential(
         }
         catch (Exception)
         {
-            // Do not display logging errors.
+            // Logging failures must not reveal sensitive information.
         }
     }
 }
@@ -653,8 +777,16 @@ static void CopyPassword(
 
         ListCredentials(vaultService);
 
-        Console.Write("Credential number to copy: ");
+
+        Console.Write("Credential number to copy (0 to go back): ");
         string input = Console.ReadLine() ?? string.Empty;
+
+        if (input.Trim() == "0")
+        {
+            Console.WriteLine("Returning to main menu...");
+            return;
+        }
+
 
         if (!InputValidator.IsValidCredentialNumber(
             input,
@@ -684,6 +816,10 @@ static void CopyPassword(
         Console.WriteLine(
             "Password copied. Clipboard will be cleared after 30 seconds."
         );
+    }
+    catch (VaultIntegrityException)
+    {
+        throw;
     }
     catch (Exception)
     {
